@@ -158,6 +158,24 @@
   const name = $('name'), phone = $('phone'), c1 = $('c1'), c2 = $('c2'), c3 = $('c3');
   const all = $('all'), submit = $('submit');
 
+  // 스팸 막기(브라우저 기준). 서버 검사와 따로, 화면에서 먼저 거른다.
+  const STARTED = Date.now();
+  const TEN_MIN = 10 * 60 * 1000;
+  function sendLog() {
+    let a = [];
+    try { a = JSON.parse(localStorage.getItem('cfSends') || '[]'); } catch (x) {}
+    const now = Date.now();
+    return (Array.isArray(a) ? a : []).filter((s) => s && typeof s.t === 'number' && now - s.t < TEN_MIN && s.t <= now);
+  }
+  function sendMark(digits) {
+    const a = sendLog(); a.push({ t: Date.now(), p: digits });
+    try { localStorage.setItem('cfSends', JSON.stringify(a)); } catch (x) {}
+  }
+  function showDone() {
+    $('formBody').style.display = 'none';
+    $('done').style.display = 'block';
+  }
+
   // 통화 가능 시간: 선택 사항. 누르면 선택, 다시 누르면 취소. 선택하지 않으면 빈 값('')으로 저장된다.
   let callTime = '';
   document.querySelectorAll('.chip').forEach((chip) => {
@@ -189,6 +207,13 @@
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (submit.disabled) return;
+    if ($('website').value) { showDone(); return; }              // 숨은 칸이 채워지면 보내지 않고 조용히 끝낸다
+    if (Date.now() - STARTED < 3000) { alert('잠시 후 다시 눌러 주세요.'); return; } // 너무 빠른 전송 차단
+    const digits = phone.value.replace(/\D/g, '');
+    const log = sendLog();
+    if (log.some((s) => s.p === digits)) { showDone(); return; }  // 같은 번호 10분 안 재전송은 다시 보내지 않는다
+    if (log.length && Date.now() - log[log.length - 1].t < 30000) { alert('방금 접수되었습니다. 잠시 후 다시 시도해 주세요.'); return; }
+    if (log.length >= 3) { alert('짧은 시간에 여러 번 접수되었습니다. 잠시 후 다시 시도해 주세요.'); return; }
     // 초안: 실제 전송은 연결하지 않았다. 저장 방식은 정한 뒤에 붙인다.
     const record = {
       name: name.value.trim(), phone: phone.value.trim(),
@@ -217,8 +242,8 @@
     } else {
       console.log('신청(초안, 전송 안 함)', record);
     }
-    $('formBody').style.display = 'none';
-    $('done').style.display = 'block';
+    sendMark(digits);
+    showDone();
   });
   refresh();
 </script>
